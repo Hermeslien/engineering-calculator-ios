@@ -27,6 +27,25 @@
 
 `web/index.html` 是單一檔案的網頁版，計算功能與 App 相同，不需安裝或編譯。下載後用瀏覽器開啟即可。字型由 Google Fonts 載入，離線時改用系統字型。
 
+## Agent 版
+
+`web/agent.html` 讓你用中文描述工程問題，由 Claude 拆解步驟並呼叫工具，數字則由與網頁版相同的引擎計算。
+
+- **工具**：`calculate`（算式）、`convert_unit`（換算）、`solve_equation`（方程式）、`integer_base`（進位與位元運算）。
+- **符號鍵盤**：內建數字符號與單位按鍵，可切換到手機的文字鍵盤。
+- **直接計算**：純算式按 = 立刻算出，不使用模型。三角函數以度計算。
+- **接續計算**：每個結果都有代號（r1、r2…），後續步驟以代號引用，保留完整精度。
+- **自行修正**：工具出錯時，錯誤訊息會傳回給模型，由它修正後重試。
+- **可核對**：每次工具呼叫的輸入與結果都列在答案上方。
+
+此頁須發佈為 Claude artifact 並宣告 `sample` 能力，使用開啟者自己的 Claude 用量，不需要 API 金鑰。問題內容會送給 Claude。直接用瀏覽器開啟檔案時沒有模型可用，只能計算純算式。
+
+引擎從 `web/index.html` 複製而來，修改時兩份要同步。測試會檢查是否一致：
+
+```sh
+node --test web/agent.test.mjs
+```
+
 ## 從原始碼執行
 
 需要 Xcode 16 以上，App 支援 iOS 17 以上。
@@ -47,7 +66,7 @@ swift test --package-path CalcCore
 | --- | --- |
 | `CalcCore/` | 不依賴 UI 的 Swift 套件：算式剖析、格式化、進位、單位、方程式與測試 |
 | `EngCalc/` | SwiftUI 介面與 App 狀態 |
-| `web/` | 網頁版 |
+| `web/` | 網頁版與 Agent 版 |
 | `.github/workflows/ci.yml` | 推送時執行測試並編譯 App |
 | `.github/workflows/release.yml` | 在 Actions → Release → Run workflow 輸入版本號，即編譯並發佈下載檔 |
 
