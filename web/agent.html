@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>工程計算機 Agent</title>
+<meta name="claude:search" content="工程計算機 Agent：用中文描述工程問題，Claude 會拆解步驟並呼叫計算、單位換算、解方程式與進位運算工具，畫面逐步列出每次工具呼叫的算式與結果，最後給出答案。鈷藍色結果條搭配朱紅等號送出鍵。Engineering calculator agent, AI tool use, function calling, unit converter, equation solver.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101116);--ink:light-dark(#14151c,#f3f3f6);--key:light-dark(#eeedea,#23252e);--line:light-dark(#d5d4d0,#383b47);--blue:light-dark(#1b3ccb,#182c8c);--link:light-dark(#1b3ccb,#a9b8ff);--soft:light-dark(#dfe4fb,#2a3260);--red:#d2351b;--side:max(16px,calc(50vw - 360px))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Barlow,"PingFang TC","Noto Sans TC",system-ui,sans-serif;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;overflow:hidden}
+button,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #ff9a7d;outline-offset:2px}
+[hidden]{display:none!important}
+sup{white-space:nowrap;font-size:.65em;line-height:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--blue);color:#fff;display:flex;align-items:center;padding:6px var(--side)}
+h1{font-size:19px;font-weight:600;margin:0 auto 0 0}
+header button{min-height:44px;padding:0 12px;margin-right:-12px;color:#d3dbff}
+</style>
+<header><h1>工程計算機 Agent</h1><button id="clear" hidden>清空</button></header>
+
+<style>
+#log{flex:1;overflow-y:auto;padding:20px var(--side) 28px;overflow-wrap:anywhere}
+#intro h2{font-size:32px;line-height:1.2;margin:12px 0 8px;font-weight:600}
+#intro p{margin:0 0 20px}
+#intro button{display:block;width:100%;text-align:left;min-height:56px;padding:10px 0;border-top:1px solid var(--line);color:var(--link);line-height:1.45}
+.turn{margin-bottom:36px}
+.ask{margin:0 0 14px auto;width:fit-content;max-width:88%;background:var(--key);border-radius:16px;padding:10px 16px;white-space:pre-wrap}
+.steps{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:4px}
+.steps li{background:var(--blue);color:#fff;padding:10px 16px;border-radius:4px}
+.steps li:first-child{border-top-left-radius:14px;border-top-right-radius:14px}.steps li:last-child{border-bottom-left-radius:14px;border-bottom-right-radius:14px}
+.steps small{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:#d3dbff}
+.steps div{font-size:16px;color:#d3dbff}
+.steps b{display:block;text-align:right;font-size:24px;line-height:1.3;font-weight:500;white-space:pre-line}
+.steps .bad b{font-size:16px;color:#ffd0c4}
+.ans{white-space:pre-wrap}
+.note{font-size:15px;opacity:.75;margin:8px 0 0}
+.again{min-height:44px;color:var(--link);padding:0}
+</style>
+<div id="log" aria-live="polite">
+<section id="intro">
+<h2>說出問題，我來列式</h2>
+<p>Claude 決定步驟，數字由計算機引擎算出。每次工具呼叫都會列在答案上方，方便核對。</p>
+<div id="eg"></div>
+</section>
+<div id="turns"></div>
+</div>
+
+<style>
+form{display:flex;gap:8px;align-items:flex-end;padding:10px var(--side) 14px;border-top:1px solid var(--line)}
+textarea{flex:1;resize:none;min-height:52px;max-height:160px;border:1px solid var(--line);border-radius:14px;background:var(--key);padding:12px 14px;line-height:1.5;field-sizing:content}
+#go{flex:none;width:64px;height:52px;border-radius:14px;background:var(--red);color:#fff;font-size:26px;font-weight:500}
+#go.stop{font-size:17px;background:var(--soft);color:var(--link)}
+#off{margin:0;padding:12px var(--side);background:var(--soft)}
+</style>
+<p id="off" hidden></p>
+<form id="f"><textarea id="q" rows="1" enterkeyhint="send" aria-label="輸入工程問題" placeholder="例如：3 kW 馬達、1750 rpm，扭矩多少？"></textarea><button id="go" aria-label="送出">=</button></form>
+
+<script>
+/* 運算引擎：與 web/index.html 相同，由 web/agent.test.mjs 檢查兩份一致。 */
+/*ENGINE*/
+const K={c:['c','光速',299792458,'m/s'],g:['g','標準重力加速度',9.80665,'m/s²'],G:['G','萬有引力常數',6.67430e-11,'N·m²/kg²'],h:['h','普朗克常數',6.62607015e-34,'J·s'],k:['k','波茲曼常數',1.380649e-23,'J/K'],N:['Nᴀ','亞佛加厥常數',6.02214076e23,'1/mol'],R:['R','理想氣體常數',8.314462618,'J/(mol·K)'],q:['qₑ','基本電荷',1.602176634e-19,'C'],m:['mₑ','電子質量',9.1093837139e-31,'kg'],p:['mₚ','質子質量',1.67262192595e-27,'kg'],E:['ε₀','真空電容率',8.8541878188e-12,'F/m'],u:['μ₀','真空磁導率',1.25663706127e-6,'N/A²'],s:['σ','史特凡－波茲曼常數',5.670374419e-8,'W/(m²·K⁴)']};
+class CalcErr extends Error{}
+const fail=m=>{throw new CalcErr(m)};
+const r15=x=>isFinite(x)?Number(x.toPrecision(15)):x;
+const add=(a,b)=>{const r=a+b,m=Math.max(Math.abs(a),Math.abs(b));if(!m||!isFinite(r))return r;const d=14-Math.floor(Math.log10(m));return d>=0&&d<=100?Number(r.toFixed(d)):r};
+const isI=Number.isInteger;
+const POST=['²','³','⁻¹','!','%'],INF=['+','−','×','÷','^','ʸ√','mod','P','C'];
+function evaluate(t,env){
+  let i=0;const half={DEG:180,RAD:Math.PI,GRA:200}[env.ang];
+  const toR=x=>x/half*Math.PI,frR=x=>r15(x/Math.PI*half);
+  // exact values at multiples of a quarter turn
+  const quarter=x=>{const q=x/(half/2),n=Math.round(q);return Math.abs(q-n)<1e-13*Math.max(1,Math.abs(q))?((n%4)+4)%4:-1};
+  const sin=x=>{const q=quarter(x);return q<0?r15(Math.sin(toR(env.ang=='RAD'?x:x%(2*half)))):[0,1,0,-1][q]};
+  const cos=x=>{const q=quarter(x);return q<0?r15(Math.cos(toR(env.ang=='RAD'?x:x%(2*half)))):[1,0,-1,0][q]};
+  const dom=(ok,f)=>x=>ok(x)?f(x):fail('超出定義域');
+  const cbrt=x=>r15(Math.cbrt(x)),gcd=(a,b)=>b?gcd(b,a%b):a;
+  const F={'sin(':sin,'cos(':cos,'tan(':x=>{const c=cos(x);return c===0?fail('tan 在此角度無定義'):r15(sin(x)/c)},
+    'sin⁻¹(':dom(x=>Math.abs(x)<=1,x=>frR(Math.asin(x))),'cos⁻¹(':dom(x=>Math.abs(x)<=1,x=>frR(Math.acos(x))),'tan⁻¹(':x=>frR(Math.atan(x)),
+    'sinh(':Math.sinh,'cosh(':Math.cosh,'tanh(':Math.tanh,'sinh⁻¹(':Math.asinh,'cosh⁻¹(':dom(x=>x>=1,Math.acosh),'tanh⁻¹(':dom(x=>Math.abs(x)<1,Math.atanh),
+    'log(':dom(x=>x>0,Math.log10),'ln(':dom(x=>x>0,Math.log),'√(':dom(x=>x>=0,Math.sqrt),'³√(':cbrt,'abs(':Math.abs,'int(':Math.floor,'(':x=>x,
+    'logₙ(':(b,x)=>x>0&&b>0&&b!=1?r15(Math.log(x)/Math.log(b)):fail('超出定義域'),
+    'gcd(':(a,b)=>isI(a)&&isI(b)?gcd(Math.abs(a),Math.abs(b)):fail('gcd 需要整數')};
+  const fact=n=>{if(!isI(n)||n<0)fail('階乘需要非負整數');if(n>170)fail('數值過大');let r=1;for(let k=2;k<=n;k++)r*=k;return r};
+  const perm=(n,r,c)=>{if(!isI(n)||!isI(r)||r<0||n<r)fail('排列組合需要整數且 n ≥ r');if(c)r=Math.min(r,n-r);if(r>1e6)fail('數值過大');let v=1;for(let k=1;k<=r&&isFinite(v);k++)v=c?Math.round(v*(n-r+k)/k):v*(n-k+1);return v};
+  const div=(a,b)=>b===0?fail('不能除以 0'):a/b;
+  const pow=(a,b)=>{
+    if(a===0&&b<0)fail('不能除以 0');if(a===0&&b===0)fail('0⁰ 無定義');
+    if(a<0&&!isI(b)){const n=1/b,k=Math.round(n);if(Math.abs(n-k)<1e-9&&k%2)return -Math.pow(-a,b);fail('負數的此次方不是實數')}
+    return Math.pow(a,b)};
+  const root=(n,x)=>{if(n===0)fail('不能開 0 次方根');if(x<0){if(isI(n)&&n%2)return -r15(Math.pow(-x,1/n));fail('負數沒有實數偶次方根')}return r15(pow(x,1/n))};
+  const isNum=c=>c!==undefined&&/^[\d.]$/.test(c);
+  const starts=c=>c!==undefined&&(isNum(c)||c in F||['π','e','Ans','M','Ran#'].includes(c)||c.startsWith('k:'));
+  function number(){let s='';while(isNum(t[i]))s+=t[i++];if((s.match(/\./g)||[]).length>1||s=='.')fail('數字格式錯誤');
+    if(t[i]=='ᴇ'){i++;let x='';if(t[i]=='−'){x='-';i++}else if(t[i]=='+')i++;let d='';while(isNum(t[i]))d+=t[i++];if(!/^\d+$/.test(d))fail('指數格式錯誤');s+='e'+x+d}return Number(s)}
+  function atom(){const c=t[i];
+    if(isNum(c))return number();
+    if(c in F){i++;const a=[expr()];while(t[i]==','){i++;a.push(expr())}
+      if(t[i]==')')i++;else if(i<t.length)fail('算式不完整');
+      if(a.length!=F[c].length)fail(F[c].length==2?'需要兩個引數，以逗號分隔':'逗號位置錯誤');return F[c](...a)}
+    if(c!==undefined){const v=c=='π'?Math.PI:c=='e'?Math.E:c=='Ans'?env.ans:c=='M'?env.mem:c=='Ran#'?Math.floor(Math.random()*1000)/1000:c.startsWith('k:')?K[c.slice(2)][2]:undefined;if(v!==undefined){i++;return v}}
+    fail('算式不完整')}
+  function power(){let v=atom();for(;;){const c=t[i];
+    if(POST.includes(c)){i++;v=c=='²'?v*v:c=='³'?v*v*v:c=='⁻¹'?div(1,v):c=='!'?fact(v):v/100}
+    else if(c=='^'){i++;return pow(v,signed())}
+    else if(c=='ʸ√'){i++;return root(v,signed())}
+    else return v}}
+  function signed(){if(t[i]=='−'){i++;return -signed()}if(t[i]=='+'){i++;return signed()}return power()}
+  function implicit(){let v=signed();while(starts(t[i]))v*=power();return v}
+  function comb(){let v=implicit();while(t[i]=='P'||t[i]=='C'){const c=t[i++];v=perm(v,implicit(),c=='C')}return v}
+  function term(){let v=comb();for(;;){const c=t[i];if(c=='×'){i++;v*=comb()}else if(c=='÷'){i++;v=div(v,comb())}else if(c=='mod'){i++;const b=comb();if(!b)fail('不能除以 0');v=r15(v-b*Math.floor(v/b))}else return v}}
+  function expr(){let v=term();for(;;){if(t[i]=='+'){i++;v=add(v,term())}else if(t[i]=='−'){i++;v=add(v,-term())}else return v}}
+  const v=expr();if(i<t.length)fail(t[i]==')'?'括號不成對':'算式不完整');
+  if(Number.isNaN(v))fail('無法計算');if(!isFinite(v))fail('數值過大');return v===0?0:v}
+const grp=s=>{const[a,b]=s.split('.');return a.replace(/\B(?=(\d{3})+$)/g,',')+(b?'.'+b:'')};
+const trim=s=>s.includes('.')?s.replace(/\.?0+$/,''):s;
+const neg=s=>s.replace('-','−');
+const sciP=(m,e)=>neg(trim(m))+' × 10^'+neg(String(e));
+function sci(x,p=10){if(!x)return'0';const[m,e]=x.toExponential(p-1).split('e');return sciP(m,Number(e))}
+function dec(x,p=12){const a=Math.abs(x);if(a&&(a>=1e12||a<1e-6))return sci(x,p>10?10:p);return neg(grp(trim(Number(x.toPrecision(p)).toFixed(Math.max(0,Math.min(20,p-1-Math.floor(Math.log10(a||1))))))))}
+function eng(x){if(!x)return'0';let[m,e]=x.toExponential(9).split('e');e=Number(e);const k=Math.floor(e/3)*3,v=trim((Number(m)*10**(e-k)).toFixed(9-(e-k)));const P={'-15':'f','-12':'p','-9':'n','-6':'μ','-3':'m',3:'k',6:'M',9:'G',12:'T',15:'P'}[k];return k?sciP(v,k)+(P?'（'+P+'）':''):neg(v)}
+function frac(x){if(isI(x))return null;const s=x<0?'−':'';x=Math.abs(x);let a=x,h=1,h0=0,k=0,k0=1;for(let n=0;n<30;n++){const f=Math.floor(a);[h,h0]=[f*h+h0,h];[k,k0]=[f*k+k0,k];if(k>99999||h>1e9)return null;if(Math.abs(h/k-x)<=1e-13*Math.max(x,1e-3))return k==1?null:s+h+'/'+k;a=1/(a-f)}return null}
+function dms(x){const s=x<0?'−':'';let t=Math.round(Math.abs(x)*36e4)/100;const d=Math.floor(t/3600);t-=d*3600;const m=Math.floor(t/60+1e-9);return s+d+'° '+m+'′ '+trim(Math.max(0,t-m*60).toFixed(2))+'″'}
+const FM={小數:x=>dec(x),分數:x=>frac(x)||dec(x),科學:x=>sci(x),工程:eng,度分秒:x=>Math.abs(x)<1e9?dms(x):dec(x)};
+/* equations */
+function poly(c){if(c[0]===0)fail('最高次項係數不能為 0');const z=(r,i=0)=>[r,i];
+  if(c.length==3){const[a,b,d]=c,D=add(b*b,-4*a*d);if(D<0)return[z(-b/2/a,Math.sqrt(-D)/2/Math.abs(a)),z(-b/2/a,-Math.sqrt(-D)/2/Math.abs(a))];
+    if(!D)return[z(-b/2/a)];const q=-(b+(b<0?-1:1)*Math.sqrt(D))/2;return[z(q/a),z(d/q)].sort((x,y)=>y[0]-x[0])}
+  const[A,b,cc,d]=c,B=b/A,C=cc/A,E=d/A,s=-B/3,p=C-B*B/3,q=2*B**3/27-B*C/3+E,D=q*q/4+p**3/27,tol=1e-13*(q*q/4+Math.abs(p**3)/27);
+  const pt=1e-13*(Math.abs(C)+B*B/3),qt=1e-13*(2*Math.abs(B**3)/27+Math.abs(B*C)/3+Math.abs(E));
+  if(Math.abs(p)<=pt&&Math.abs(q)<=qt)return[z(s)];
+  if(Math.abs(D)<=tol)return[z(s+3*q/p),z(s-3*q/2/p)].sort((x,y)=>y[0]-x[0]);
+  if(D<0){const r=2*Math.sqrt(-p/3),t=Math.acos(Math.max(-1,Math.min(1,3*q/(p*r))))/3;return[0,1,2].map(k=>z(s+r*Math.cos(t-2*Math.PI*k/3))).sort((x,y)=>y[0]-x[0])}
+  const u=Math.cbrt(-q/2-(q<0?-1:1)*Math.sqrt(D)),v=u?-p/3/u:0,w=Math.abs(u-v)*Math.sqrt(3)/2;return[z(s+u+v),z(s-(u+v)/2,w),z(s-(u+v)/2,-w)]}
+function linear(M){const n=M.length;M=M.map(r=>[...r]);const S=M.map(r=>Math.max(...r.slice(0,n).map(Math.abs)));let rank=0;
+  for(let c=0;c<n;c++){let p=rank;for(let r=rank;r<n;r++)if(Math.abs(M[r][c])/(S[r]||1)>Math.abs(M[p]?.[c]||0)/(S[p]||1))p=r;
+    if(rank>=n||Math.abs(M[p][c])<=1e-12*(S[p]||1))continue;[M[rank],M[p]]=[M[p],M[rank]];[S[rank],S[p]]=[S[p],S[rank]];
+    for(let r=0;r<n;r++)if(r!=rank){const f=M[r][c]/M[rank][c];for(let k=c;k<=n;k++)M[r][k]=add(M[r][k],-f*M[rank][k])}rank++}
+  if(rank<n)fail(M.slice(rank).some(r=>Math.abs(r[n])>1e-10)?'無解':'有無限多組解');return M.map((r,i)=>r[n]/r[i])}
+/*END*/
+const lb=.45359237,ft=.3048,G0=9.80665;
+const U={長度:[['公尺 m',1],['公分 cm',.01],['公釐 mm',.001],['微米 μm',1e-6],['奈米 nm',1e-9],['公里 km',1e3],['英寸 in',.0254],['英尺 ft',ft],['碼 yd',.9144],['英里 mi',1609.344],['海里 nmi',1852]],
+面積:[['平方公尺 m²',1],['坪',400/121],['平方公分 cm²',1e-4],['平方公里 km²',1e6],['公頃 ha',1e4],['甲',2934*400/121],['平方英尺 ft²',ft*ft],['英畝 acre',4046.8564224]],
+體積:[['公升 L',1],['毫升 mL',.001],['立方公尺 m³',1e3],['立方英寸 in³',.016387064],['立方英尺 ft³',28.316846592],['美制加侖 gal',3.785411784],['美制液盎司 fl oz',.0295735295625]],
+質量:[['公斤 kg',1],['公克 g',.001],['毫克 mg',1e-6],['公噸 t',1e3],['台斤',.6],['台兩',.0375],['磅 lb',lb],['盎司 oz',lb/16]],
+溫度:[['攝氏 °C',1,273.15],['華氏 °F',5/9,459.67*5/9],['克氏 K',1,0]],
+壓力:[['千帕 kPa',1e3],['帕 Pa',1],['百萬帕 MPa',1e6],['巴 bar',1e5],['大氣壓 atm',101325],['kgf/cm²',98066.5],['psi',lb*G0/.0254**2],['毫米汞柱 mmHg',133.322387415]],
+力:[['牛頓 N',1],['千牛頓 kN',1e3],['公斤力 kgf',G0],['公噸力 tf',G0*1e3],['磅力 lbf',lb*G0]],
+力矩:[['N·m',1],['kN·m',1e3],['kgf·m',G0],['kgf·cm',G0/100],['lbf·ft',lb*G0*ft],['lbf·in',lb*G0*.0254]],
+能量:[['焦耳 J',1],['千焦 kJ',1e3],['卡 cal',4.184],['大卡 kcal',4184],['瓦時 Wh',3600],['度 kWh',3.6e6],['BTU',1055.05585262],['電子伏特 eV',1.602176634e-19]],
+功率:[['瓦 W',1],['千瓦 kW',1e3],['公制馬力 PS',75*G0],['英制馬力 hp',550*lb*G0*ft],['BTU/h',1055.05585262/3600],['美制冷凍噸 RT',12000*1055.05585262/3600]],
+速度:[['公尺/秒 m/s',1],['公里/時 km/h',1/3.6],['英里/時 mph',.44704],['節 kn',1852/3600],['英尺/秒 ft/s',ft]],
+角度:[['度 °',Math.PI/180],['弧度 rad',1],['梯度 gon',Math.PI/200],['角分 ′',Math.PI/10800],['角秒 ″',Math.PI/648000],['圈 rev',2*Math.PI]],
+資料量:[['位元組 B',1],['位元 bit',.125],['KB',1e3],['MB',1e6],['GB',1e9],['TB',1e12],['KiB',1024],['MiB',1024**2],['GiB',1024**3],['TiB',1024**4]]};
+const conv=(x,a,b)=>a==b?x:a.length>2?add(x*a[1]+a[2],-b[2])/b[1]:x*a[1]/b[1];
+</script>
+<script>
+/*AGENT*/
+/* ---- 工具層：把模型送來的文字轉成引擎看得懂的輸入 ---- */
+const NAMES={sin:'sin(',cos:'cos(',tan:'tan(',asin:'sin⁻¹(',acos:'cos⁻¹(',atan:'tan⁻¹(',arcsin:'sin⁻¹(',arccos:'cos⁻¹(',arctan:'tan⁻¹(',
+  sinh:'sinh(',cosh:'cosh(',tanh:'tanh(',asinh:'sinh⁻¹(',acosh:'cosh⁻¹(',atanh:'tanh⁻¹(',log10:'log(',log:'log(',ln:'ln(',logn:'logₙ(',
+  sqrt:'√(',cbrt:'³√(',abs:'abs(',floor:'int(',gcd:'gcd('};
+const SYM={'+':'+','-':'−','−':'−','*':'×','×':'×','·':'×','/':'÷','÷':'÷','^':'^','(':'(',')':')',',':',','²':'²','³':'³','!':'!','%':'%','π':'π'};
+
+/** 把 "2*sqrt(r1)/3e-2" 轉成引擎的符號陣列；refs 是先前結果。 */
+function tokenize(text,refs={}){
+  let s=String(text).trim();const out=[];let depth=0;
+  const number=n=>{const[m,x]=n.toLowerCase().split('e');out.push(...m);if(x!==undefined)out.push('ᴇ',...(x[0]=='-'?['−']:[]),...x.replace(/^[+-]/,''))};
+  if(!s)fail('算式是空的');if(s.length>500)fail('算式太長，請拆成多步');
+  while(s){let m;
+    if(m=s.match(/^\s+/));
+    else if(m=s.match(/^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/)){
+      if(/^[\d.]$/.test(out.at(-1)||''))fail('兩個數字之間缺少運算子');number(m[0])}
+    else if(m=s.match(/^k:([A-Za-z])/)){if(!Object.hasOwn(K,m[1]))fail('沒有這個常數：'+m[0]);out.push(m[0])}
+    else if(m=s.match(/^r\d+/)){if(!Object.hasOwn(refs,m[0]))fail('沒有這個結果：'+m[0]);
+      const v=refs[m[0]];out.push('(');if(v<0)out.push('−');number(String(Math.abs(v)));out.push(')')}
+    else if(m=s.match(/^([A-Za-z]+(?:10)?)\s*\(/)){const f=Object.hasOwn(NAMES,m[1])&&NAMES[m[1]];if(!f)fail('不支援的函數：'+m[1]);out.push(f);depth++}
+    else if(m=s.match(/^(mod|pi|[ePC])(?![A-Za-z])/))out.push(m[0]=='pi'?'π':m[0]);
+    else if(m=s.match(/^\*\*/))out.push('^');
+    else if(Object.hasOwn(SYM,s[0])){m=[s[0]];const t=SYM[s[0]];if(t=='(')depth++;if(t==')'&&--depth<0)fail('括號不成對');out.push(t)}
+    else fail('看不懂「'+s.slice(0,12)+'」');
+    s=s.slice(m[0].length)}
+  if(depth)fail('括號不成對');return out}
+
+const unitKeys=n=>{const i=n.indexOf(' ');return i<0?[n]:[n,n.slice(0,i),n.slice(i+1)]};
+const flat=u=>u.replace(/[·*]/g,'');
+const unitNorm=u=>String(u).trim().replace(/\^?2$/,'²').replace(/\^?3$/,'³').replace(/^[uµ](?=m$)/,'μ');
+function findUnits(from,to,category){
+  const a=unitNorm(from),b=unitNorm(to),cats=Object.hasOwn(U,category)?[category]:Object.keys(U);
+  const at=(c,u)=>U[c].find(x=>unitKeys(x[0]).some(k=>flat(k)==flat(u)));
+  for(const c of cats){const x=at(c,a),y=at(c,b);if(x&&y)return{c,x,y}}
+  const near=cats.find(c=>at(c,a)||at(c,b));
+  fail(near?`「${near}」只有：${U[near].map(u=>u[0]).join('、')}`:`找不到單位：${from}、${to}`)}
+
+const KINDS={quadratic:[1,3],cubic:[1,4],linear2:[2,3],linear3:[3,4]};
+const BITOPS={'+':(a,b)=>a+b,'-':(a,b)=>a-b,'*':(a,b)=>a*b,'/':(a,b)=>a/b,mod:(a,b)=>a%b,AND:(a,b)=>a&b,OR:(a,b)=>a|b,XOR:(a,b)=>a^b,'<<':(a,b)=>a<<b,'>>':(a,b)=>a>>b};
+const obj=(properties,required)=>({type:'object',properties,required});
+const str=description=>({type:'string',description});
+
+/** ctx = {refs, next, onStep}。每個工具同步執行，錯誤以 throw 回報給模型自行修正。 */
+function makeTools(ctx){
+  const val=(x,ang='DEG')=>evaluate(tokenize(x,ctx.refs),{ang,ans:0,mem:0});
+  const keep=v=>{if(!Number.isFinite(v))fail('數值過大');const id='r'+ctx.next++;ctx.refs[id]=v;return id};
+  const tool=(name,label,description,inputSchema,run)=>({name,description,inputSchema,execute(input){
+    const step={label,input:'',out:'',ref:''};
+    try{const r=run(input&&typeof input=='object'?input:{},step);ctx.onStep(step);return r}
+    catch(e){step.bad=true;step.input||=JSON.stringify(input);step.out=e instanceof CalcErr?e.message:'無法計算';ctx.onStep(step);throw new Error(step.out)}}});
+  return[
+    tool('calculate','計算','Evaluate one arithmetic expression exactly as written. Returns {ref, value}; the ref (r1, r2…) holds the full-precision result and can be used in later inputs.',
+      obj({expression:str('e.g. "9550*3/1750", "sqrt(r1^2+4^2)"'),angle:{type:'string',enum:['DEG','RAD','GRA'],description:'Angle unit for trig, default DEG'},label:str('這一步算什麼，中文，10 字內')},['expression']),
+      (a,s)=>{const ang=['DEG','RAD','GRA'].includes(a.angle)?a.angle:'DEG';if(a.label)s.label=String(a.label).slice(0,30);
+        s.input=String(a.expression)+(/(sin|cos|tan)h?\s*\(/.test(a.expression)?'　'+ang:'');
+        const v=val(a.expression,ang);s.out=dec(v);s.ref=keep(v);return{ref:s.ref,value:s.out}}),
+    tool('convert_unit','單位換算','Convert a value between two units of the same quantity. Returns {ref, value, unit}.',
+      obj({value:str('number, expression or ref'),from:str('unit symbol or Chinese name'),to:str('unit symbol or Chinese name'),category:str('optional, e.g. 壓力')},['value','from','to']),
+      (a,s)=>{s.input=`${a.value} ${a.from} → ${a.to}`;const{c,x,y}=findUnits(a.from,a.to,a.category),v=val(a.value);
+        if(c=='溫度'&&add(v*x[1],x[2])<0)fail('低於絕對零度');
+        const r=conv(v,x,y);s.out=dec(r)+' '+unitKeys(y[0]).at(-1);s.ref=keep(r);return{ref:s.ref,value:dec(r),unit:y[0]}}),
+    tool('solve_equation','解方程式','Solve a quadratic, cubic, or 2/3-variable linear system. Returns the roots; real ones get refs. Repeated roots are listed once.',
+      obj({kind:{type:'string',enum:Object.keys(KINDS)},coefficients:{type:'array',items:{type:'string'},description:'quadratic a,b,c; cubic a,b,c,d (=0). linear: row by row, e.g. ax+by=c → a,b,c. Each may be an expression or ref.'}},['kind','coefficients']),
+      (a,s)=>{if(!Object.hasOwn(KINDS,a.kind))fail('不支援的方程式類型');const[rows,n]=KINDS[a.kind],L=Array.isArray(a.coefficients)?a.coefficients:[];
+        const names={quadratic:['x²','x',''],cubic:['x³','x²','x',''],linear2:['x','y'],linear3:['x','y','z']}[a.kind],m=rows>1?n-1:n;
+        if(L.length!=rows*n)fail(`需要 ${rows*n} 個係數`);
+        s.input=Array.from({length:rows},(_,i)=>L.slice(i*n,i*n+m).map((x,j)=>`(${x})${names[j]}`).join(' + ')+' = '+(rows>1?L[i*n+m]:0)).join('\n');
+        const v=L.map(x=>val(x)),snap=x=>Math.abs(x)<1e-13?0:x;
+        const R=rows>1?linear(Array.from({length:rows},(_,i)=>v.slice(i*n,i*n+n))).map(x=>[x,0]):poly(v);
+        const out=R.map(([re,im],i)=>{const name=rows>1?'xyz'[i]:'x'+(R.length>1?'₁₂₃'[i]:'');
+          return im?{name,value:dec(snap(re),10)+(im<0?' − ':' + ')+dec(Math.abs(im),10)+' i'}:{name,value:dec(snap(re)),ref:keep(snap(re))}});
+        s.out=out.map(o=>o.name+' = '+o.value).join('\n');s.ref=out.map(o=>o.ref).filter(Boolean).join(' ');return out}),
+    tool('integer_base','進位運算','Fixed-width integer arithmetic, bitwise operations and base conversion. Returns DEC (signed, unsigned), HEX, OCT, BIN and whether it overflowed.',
+      obj({a:str('integer: 255, -5, 0xFF, 0b1010, 0o17'),op:{type:'string',enum:['none','NOT',...Object.keys(BITOPS)]},b:str('second integer, unless op is none or NOT'),bits:{type:'integer',enum:[8,16,32,64],description:'default 32'},signed:{type:'boolean',description:'default true'}},['a','op']),
+      (a,s)=>{const w=[8,16,32,64].includes(Number(a.bits))?Number(a.bits):32,sg=a.signed!==false,op=a.op||'none';
+        s.input=(op=='none'?a.a:op=='NOT'?'NOT '+a.a:`${a.a} ${op} ${a.b}`)+`　${w} 位元${sg?'有號':'無號'}`;
+        const wrap=n=>sg?BigInt.asIntN(w,n):BigInt.asUintN(w,n);
+        const read=t=>{const m=String(t).trim().replace(/^−/,'-').match(/^(-?)(0x[\da-f]{1,16}|0b[01]{1,64}|0o[0-7]{1,22}|\d{1,20})$/i);if(!m)fail('不是整數：'+t);
+          const n=m[1]?-BigInt(m[2]):BigInt(m[2]);if(n>=1n<<BigInt(w)||n<-(1n<<BigInt(w-1)))fail(`超出 ${w} 位元範圍：${t}`);return wrap(n)};
+        const x=read(a.a);let r=x;
+        if(op=='NOT')r=~x;else if(op!='none'){if(!Object.hasOwn(BITOPS,op))fail('不支援的運算：'+op);const y=read(a.b);
+          if((op=='/'||op=='mod')&&!y)fail('不能除以 0');if((op=='<<'||op=='>>')&&(y<0n||y>64n))fail('位移量須為 0–64');r=BITOPS[op](x,y)}
+        const v=wrap(r),u=BigInt.asUintN(w,v),overflow=op!='NOT'&&v!==r,b=(q,k)=>u.toString(q).toUpperCase().padStart(q==16?w/4:1,'0').replace(k,' ');
+        const o={dec:String(v),unsigned:String(u),hex:b(16,/\B(?=(.{4})+$)/g),oct:b(8,/\B(?=(.{3})+$)/g),bin:b(2,/\B(?=(.{4})+$)/g),overflow};
+        s.out=`DEC ${neg(o.dec)}\nHEX ${o.hex}`+(w<=16||o.bin.length<30?`\nBIN ${o.bin}`:'')+(overflow?'\n（溢位）':'');return o})
+  ]}
+
+/* ---- 給模型的指示 ---- */
+const RULES=`你是工程計算 agent。使用者描述問題，你拆解步驟並呼叫工具，最後用繁體中文回答。
+
+規則
+- 所有算術都交給工具，不要心算，包括簡單的乘除與單位換算。最後答案的數字必須來自工具結果。
+- 需要多步時，用前一步傳回的 ref（r1、r2…）代入下一步，不要重打四捨五入後的數字。互不相依的步驟在同一輪一起呼叫。輪數有限，能合併的算式就合併。
+- 呼叫工具之前不要寫文字。工具傳回錯誤時，修正輸入再試一次。
+- 缺少關鍵條件而且合理假設會影響結論時，先問一個問題；否則採用常見假設並明講。
+- 工具結果與常識不符時（量級、正負、單位），重新檢查公式再回答。
+- 與工程、數學、物理、換算無關的要求，簡短說明你只處理計算。
+- 涉及結構、壓力、電力等安全時，提醒結果須由合格人員複核。
+
+算式語法
+- + - * / ^ ! % mod、括號、pi、e、10 C 3、5 P 2。% 是除以 100。數字不加千分位逗號，可用 1.5e-3。
+- 函數：sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh log（底 10）ln logn(底,x) sqrt cbrt abs floor gcd(a,b)。
+- 省略乘號的乘法先算：1/2pi = 1/(2pi)。請一律寫出 * 和括號。
+- 物理常數（SI）：${Object.entries(K).map(([i,k])=>`k:${i} ${k[1]} ${k[3]}`).join('；')}。
+
+可換算的單位
+${Object.entries(U).map(([c,l])=>c+'：'+l.map(u=>u[0]).join('、')).join('\n')}
+
+回答格式
+- 純文字，不用 Markdown、LaTeX 或表格。第一行直接給答案與單位，取合理有效位數；接著用一到三行說明公式、代入與假設。不要逐步重述工具結果，畫面上已經列出。`;
+
+function buildInput(turns,refs,question){
+  const past=turns.filter(t=>t.a).slice(-8).flatMap(t=>[{role:'user',content:t.q},{role:'assistant',content:t.a}]);
+  const known=Object.entries(refs).slice(-40).map(([k,v])=>`${k} = ${v}`).join('\n');
+  return[{role:'user',content:RULES+(known?'\n\n先前工具結果，仍可引用\n'+known:'')},...past,{role:'user',content:question}]}
+/*END AGENT*/
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),KEY='engcalc-agent1';
+const EG=['3 kW 馬達轉速 1750 rpm，輸出扭矩是多少 N·m？換成 kgf·cm 呢？','內徑 50 mm 的水管，流量每分鐘 200 公升，流速多少？','簡支梁跨距 6 m，均佈載重 12 kN/m，最大彎矩是多少？','35 坪的房子是幾平方公尺？每坪 45 萬，總價多少？'];
+const ERR={rate_limited:'目前用量已達上限，請稍後再試。',session_expired:'登入已過期，請重新登入 Claude。',refused:'Claude 無法回答這個問題，請換個問法。',empty_completion:'沒有得到答案，請把問題寫得更具體。',prompt_too_large:'對話太長，請清空後再問。',tools_unavailable:'這個環境無法執行工具，請在 Claude 網頁或更新後的 App 開啟。',
+  not_granted:'尚未允許此頁使用 Claude。重新載入頁面後即可再次選擇。',sampling_disabled:'此帳號無法在頁面中使用 Claude。'};
+let S={turns:[],refs:{},next:1,draft:''},ctl=null,undo=null,sample=null;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+/* 以文字節點插入，只把 10^-3 這類次方變成上標 */
+function rich(e,text){e.replaceChildren(...String(text).split(/\^([−-]?\d+)/).map((p,i)=>i%2?el('sup','',p):document.createTextNode(p)));return e}
+const clean=t=>t.replace(/\*\*(.+?)\*\*/g,'$1').replace(/^#+ /gm,'');
+
+function stepView(s){const li=el('li',s.bad?'bad':''),h=el('small');h.append(el('span','',s.label),el('span','',s.ref));
+  li.append(h,el('div','',s.input),rich(el('b'),(s.bad||s.out.includes('=')||s.out.startsWith('DEC')?'':'= ')+s.out));return li}
+function turnView(t){const d=el('article','turn');d.append(el('p','ask',t.q));
+  if(t.steps.length){const o=el('ol','steps');o.append(...t.steps.map(stepView));d.append(o)}
+  if(t.a||t.live)d.append(rich(el('div','ans'),clean(t.a||t.live)));
+  if(t.busy)d.append(el('p','note',t.steps.length?'整理中…':'思考步驟中…'));
+  if(t.note)d.append(el('p','note',t.note));
+  if(t.note&&!t.a&&!t.busy){const b=el('button','again','再問一次');b.onclick=()=>{if(!ctl)ask(t.q)};d.append(b)}
+  return d}
+const atEnd=()=>$('log').scrollHeight-$('log').scrollTop-$('log').clientHeight<120;
+function draw(){$('intro').hidden=S.turns.length>0;$('clear').hidden=!S.turns.length&&!undo;$('clear').textContent=S.turns.length?'清空':'復原';$('clear').disabled=!!ctl;
+  $('turns').replaceChildren(...S.turns.map(turnView));
+  $('go').textContent=ctl?'停止':'=';$('go').className=ctl?'stop':'';$('go').setAttribute('aria-label',ctl?'停止':'送出')}
+function redrawLast(){const end=atEnd();$('turns').lastElementChild?.replaceWith(turnView(S.turns.at(-1)));if(end)$('log').scrollTop=1e9}
+
+async function ask(q){
+  if(!sample){$('off').hidden=false;return}
+  const t={q,steps:[],a:'',live:'',note:'',busy:true};undo=null;
+  const input=buildInput(S.turns,S.refs,q),my=ctl=new AbortController();
+  S.turns.push(t);draw();$('log').scrollTop=1e9;
+  const ctx={refs:S.refs,get next(){return S.next},set next(v){S.next=v},onStep(s){if(my.signal.aborted)return;t.steps.push(s);redrawLast()}};
+  try{
+    const{text,truncated}=await sample(input,{tools:makeTools(ctx),signal:my.signal,onText:({text})=>{t.live=text;redrawLast()}});
+    t.a=text;if(truncated)t.note='答案太長，後面被截斷了。';
+    else if(!t.steps.some(s=>!s.bad)&&/\d/.test(text))t.note='這個回答沒有用到計算工具，數字請自行核對。';
+  }catch(e){if(e?.code=='refused')t.live='';t.note=e?.code=='cancelled'?'已停止。':ERR[e?.code]||'連線中斷，請再試一次。'}
+  t.busy=false;ctl=null;
+  const ids=Object.keys(S.refs);for(const k of ids.slice(0,-60))delete S.refs[k];
+  draw();$('log').scrollTop=1e9;save()}
+
+$('f').onsubmit=e=>{e.preventDefault();if(ctl)return ctl.abort();const q=$('q').value.trim();if(!q)return $('q').focus();
+  if(sample){$('q').value=S.draft=''}ask(q.slice(0,4000))};
+$('q').onkeydown=e=>{if(e.key=='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!=229){e.preventDefault();if(!ctl)$('f').requestSubmit()}};
+$('q').oninput=e=>{S.draft=e.target.value;save()};
+$('clear').onclick=()=>{if(S.turns.length){undo=S;S={turns:[],refs:{},next:1,draft:$('q').value}}else if(undo){S={...undo,draft:$('q').value};undo=null}draw();save()};
+$('eg').append(...EG.map(x=>{const b=el('button','',x);b.type='button';b.onclick=()=>{if(!ctl){if(sample)ask(x);else{$('q').value=x;$('off').hidden=false}}};return b}));
+
+function start(d){let o=d;if(!o?.turns)try{o=JSON.parse(localStorage.getItem(KEY))}catch{}
+  if(o&&Array.isArray(o.turns)&&o.refs){S={...S,...o};for(const t of S.turns)if(t.busy){t.busy=false;t.note='已中斷。'}}
+  $('q').value=S.draft||'';draw();$('log').scrollTop=S.turns.length?1e9:0}
+window.claude?.hot?.snapshot?.(()=>S);
+if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);
+(async()=>{$('off').textContent='正在連接 Claude，請稍候再送出。';
+  try{sample=await window.claude?.use?.('sample')??null;if(sample){const l=await sample.limits().catch(()=>null);if(l&&!l.tools){sample=null;$('off').textContent=ERR.tools_unavailable;$('off').hidden=false;return}}}catch{sample=null}
+  if(sample)$('off').hidden=true;else{$('off').textContent='這個頁面要在 Claude 裡開啟才能使用 agent。直接開啟檔案時沒有模型可用，請改用 index.html 的一般計算機。';$('off').hidden=false}})();
+}
+</script>
+</body>
+</html>
