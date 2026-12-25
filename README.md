@@ -9,7 +9,21 @@
 - **換算**：13 類單位，包含坪、甲、台斤、台兩、kgf/cm²、冷凍噸。
 - **方程式**：一元二次、一元三次（含複數根）、二元與三元一次聯立。
 
-## 執行
+## 下載
+
+到 [Releases](https://github.com/Hermeslien/engineering-calculator-ios/releases/latest) 選擇檔案：
+
+**`EngCalc-Simulator.zip`**（Mac 的 iPhone 模擬器，需要 Xcode，不需要 Apple 帳號）
+
+1. 解壓縮，得到 `EngCalc.app`。
+2. 開啟 Simulator，啟動一台 iOS 17 以上的 iPhone。
+3. 把 `EngCalc.app` 拖進模擬器視窗。
+
+**`EngCalc-unsigned.ipa`**（iPhone，iOS 17 以上）
+
+這個檔案尚未簽章，不能直接安裝，須先用自己的 Apple 帳號簽章，例如透過 Sideloadly 或 AltStore。這些是第三方工具，會要求登入 Apple 帳號，建議不要使用主要帳號。以免費帳號簽章的 App 每 7 天要重新簽章。
+
+## 從原始碼執行
 
 需要 Xcode 16 以上，App 支援 iOS 17 以上。
 
@@ -30,6 +44,7 @@ swift test --package-path CalcCore
 | `CalcCore/` | 不依賴 UI 的 Swift 套件：算式剖析、格式化、進位、單位、方程式與測試 |
 | `EngCalc/` | SwiftUI 介面與 App 狀態 |
 | `.github/workflows/ci.yml` | 推送時執行測試並編譯 App |
+| `.github/workflows/release.yml` | 推送 `v` 開頭的標籤時，編譯並發佈下載檔 |
 
 ## 運算規則
 

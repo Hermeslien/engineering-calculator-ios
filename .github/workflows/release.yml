@@ -1,0 +1,60 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: 測試運算核心
+        run: swift test --package-path CalcCore
+      - name: 編譯模擬器版
+        run: |
+          xcodebuild build -project EngCalc.xcodeproj -scheme EngCalc -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            MARKETING_VERSION="${GITHUB_REF_NAME#v}" CODE_SIGN_IDENTITY=- -quiet
+      - name: 編譯 iPhone 版（未簽章）
+        run: |
+          xcodebuild build -project EngCalc.xcodeproj -scheme EngCalc -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/ios \
+            MARKETING_VERSION="${GITHUB_REF_NAME#v}" CODE_SIGNING_ALLOWED=NO -quiet
+      - name: 打包
+        run: |
+          mkdir -p dist/Payload
+          ditto -c -k --keepParent build/sim/Build/Products/Release-iphonesimulator/EngCalc.app dist/EngCalc-Simulator.zip
+          cp -R build/ios/Build/Products/Release-iphoneos/EngCalc.app dist/Payload/
+          (cd dist && zip -qry EngCalc-unsigned.ipa Payload && rm -r Payload)
+          ls -l dist
+      - name: 在模擬器安裝並開啟
+        run: |
+          mkdir -p check shots
+          ditto -x -k dist/EngCalc-Simulator.zip check
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" check/EngCalc.app
+          pid=$(xcrun simctl launch "$udid" com.hermeslien.engcalc | awk '{print $NF}')
+          sleep 15
+          xcrun simctl io "$udid" screenshot --type=jpeg shots/launch.jpg
+          kill -0 "$pid"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore
+      - name: 建立 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          - **EngCalc-Simulator.zip**：給 Mac 的 iPhone 模擬器使用，需要 Xcode，不需要 Apple 帳號，不能裝到 iPhone。
+          - **EngCalc-unsigned.ipa**：給 iPhone 使用（iOS 17 以上），尚未簽章，須先用自己的 Apple 帳號簽章才能安裝。
+
+          安裝步驟請見 README。
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/EngCalc-Simulator.zip dist/EngCalc-unsigned.ipa \
+            --verify-tag --title "工程計算機 $GITHUB_REF_NAME" --notes-file notes.md
