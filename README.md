@@ -44,7 +44,7 @@ swift test --package-path CalcCore
 | `CalcCore/` | 不依賴 UI 的 Swift 套件：算式剖析、格式化、進位、單位、方程式與測試 |
 | `EngCalc/` | SwiftUI 介面與 App 狀態 |
 | `.github/workflows/ci.yml` | 推送時執行測試並編譯 App |
-| `.github/workflows/release.yml` | 推送 `v` 開頭的標籤時，編譯並發佈下載檔 |
+| `.github/workflows/release.yml` | 在 Actions → Release → Run workflow 輸入版本號，即編譯並發佈下載檔 |
 
 ## 運算規則
 

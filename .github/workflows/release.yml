@@ -1,14 +1,21 @@
 name: Release
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本號，例如 1.0.0
+        required: true
 permissions:
   contents: write
 jobs:
   release:
     runs-on: macos-15
     timeout-minutes: 40
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
+      - name: 檢查版本號
+        run: '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]'
       - uses: actions/checkout@v4
       - name: 測試運算核心
         run: swift test --package-path CalcCore
@@ -16,12 +23,12 @@ jobs:
         run: |
           xcodebuild build -project EngCalc.xcodeproj -scheme EngCalc -configuration Release \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
-            MARKETING_VERSION="${GITHUB_REF_NAME#v}" CODE_SIGN_IDENTITY=- -quiet
+            MARKETING_VERSION="$VERSION" CODE_SIGN_IDENTITY=- -quiet
       - name: 編譯 iPhone 版（未簽章）
         run: |
           xcodebuild build -project EngCalc.xcodeproj -scheme EngCalc -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/ios \
-            MARKETING_VERSION="${GITHUB_REF_NAME#v}" CODE_SIGNING_ALLOWED=NO -quiet
+            MARKETING_VERSION="$VERSION" CODE_SIGNING_ALLOWED=NO -quiet
       - name: 打包
         run: |
           mkdir -p dist/Payload
@@ -56,5 +63,5 @@ jobs:
 
           安裝步驟請見 README。
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/EngCalc-Simulator.zip dist/EngCalc-unsigned.ipa \
-            --verify-tag --title "工程計算機 $GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "v$VERSION" dist/EngCalc-Simulator.zip dist/EngCalc-unsigned.ipa \
+            --target "$GITHUB_SHA" --title "工程計算機 v$VERSION" --notes-file notes.md
