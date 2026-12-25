@@ -8,7 +8,7 @@ const app = read('./index.html'), agent = read('./agent.html');
 const between = (s, a, b) => { const i = s.indexOf(a); assert.ok(i >= 0, a); return s.slice(i, s.indexOf(b, i)); };
 
 const engine = between(agent, '/*ENGINE*/', '</script>'), layer = between(agent, '/*AGENT*/', '/*END AGENT*/');
-const { makeTools, tokenize, buildInput } = new Function(engine + layer + ';return{makeTools,tokenize,buildInput}')();
+const { makeTools, localCalc, buildInput } = new Function(engine + layer + ';return{makeTools,localCalc,buildInput}')();
 
 function session() {
   const ctx = { refs: {}, next: 1, steps: [], onStep(s) { this.steps.push(s); } };
@@ -86,4 +86,16 @@ test('工具定義與對話輸入符合平台限制', () => {
   const input = buildInput([{ q: 'a', a: 'b' }, { q: '失敗的', a: '' }], { r1: 2 }, 'c');
   assert.deepEqual(input.map(m => m.role), ['user', 'user', 'assistant', 'user']);
   assert.match(input[0].content, /r1 = 2/);
+});
+
+test('純算式直接計算，文字描述交給模型', () => {
+  const v = (s, refs) => localCalc(s, refs)?.value;
+  assert.equal(v('√(3²+4²'), 5);
+  assert.equal(v('2×10^3÷4 ='), 500);
+  assert.equal(v('sin(30)'), 0.5);
+  assert.equal(v('sin⁻¹(0.5)'), 30);
+  assert.equal(v('4⁻¹'), 0.25);
+  assert.equal(v('r1×2', { r1: 21 }), 42);
+  assert.equal(localCalc('1÷0').error, '不能除以 0');
+  for (const s of ['3 kW 馬達扭矩', '35 坪', '30 °C', '5 m', '你好', '100 psi', 'x²+2x+1=0']) assert.equal(localCalc(s), null, s);
 });

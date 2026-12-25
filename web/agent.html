@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>工程計算機 Agent</title>
-<meta name="claude:search" content="工程計算機 Agent：用中文描述工程問題，Claude 會拆解步驟並呼叫計算、單位換算、解方程式與進位運算工具，畫面逐步列出每次工具呼叫的算式與結果，最後給出答案。鈷藍色結果條搭配朱紅等號送出鍵。Engineering calculator agent, AI tool use, function calling, unit converter, equation solver.">
+<meta name="claude:search" content="工程計算機 Agent：按計算機式的符號鍵輸入算式即時計算，或用中文描述工程問題，Claude 會拆解步驟並呼叫計算、單位換算、解方程式與進位運算工具，畫面逐步列出每次工具呼叫的算式與結果，最後給出答案。鈷藍色結果條搭配朱紅等號送出鍵。Engineering calculator agent, AI tool use, function calling, unit converter, equation solver.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -49,7 +49,7 @@ header button{min-height:44px;padding:0 12px;margin-right:-12px;color:#d3dbff}
 <div id="log" aria-live="polite">
 <section id="intro">
 <h2>說出問題，我來列式</h2>
-<p>Claude 決定步驟，數字由計算機引擎算出。每次工具呼叫都會列在答案上方，方便核對。</p>
+<p>純算式按 = 立刻算出。用文字描述時，由 Claude 決定步驟，數字仍由計算機引擎算出，每一步都列在答案上方。</p>
 <div id="eg"></div>
 </section>
 <div id="turns"></div>
@@ -60,10 +60,20 @@ form{display:flex;gap:8px;align-items:flex-end;padding:10px var(--side) 14px;bor
 textarea{flex:1;resize:none;min-height:52px;max-height:160px;border:1px solid var(--line);border-radius:14px;background:var(--key);padding:12px 14px;line-height:1.5;field-sizing:content}
 #go{flex:none;width:64px;height:52px;border-radius:14px;background:var(--red);color:#fff;font-size:26px;font-weight:500}
 #go.stop{font-size:17px;background:var(--soft);color:var(--link)}
+#kb{flex:none;width:52px;height:52px;border-radius:14px;background:var(--soft);color:var(--link);font-size:15px}
+#pad{padding:0 var(--side) 12px}
+#pad div{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;grid-auto-rows:clamp(36px,5.6vh,48px)}
+#pad button{border-radius:9px;padding:0;font-size:17px;color:var(--link);background:var(--soft);-webkit-user-select:none;user-select:none}
+#pad .n{background:var(--key);color:var(--ink);font-size:22px;font-weight:500}
+#pad [data-k="kgf/cm²"]{font-size:13px}
+#pad button:active{filter:brightness(.85)}
+#pad nav{display:flex;gap:18px}#pad nav button{background:none;min-height:44px;color:var(--ink);opacity:.7;border-radius:0}
+#pad nav [aria-pressed=true]{opacity:1;color:var(--link);font-weight:600;box-shadow:inset 0 -3px var(--link)}
 #off{margin:0;padding:12px var(--side);background:var(--soft)}
 </style>
 <p id="off" hidden></p>
-<form id="f"><textarea id="q" rows="1" enterkeyhint="send" aria-label="輸入工程問題" placeholder="例如：3 kW 馬達、1750 rpm，扭矩多少？"></textarea><button id="go" aria-label="送出">=</button></form>
+<form id="f"><button type="button" id="kb"></button><textarea id="q" rows="1" enterkeyhint="send" aria-label="輸入工程問題" placeholder="輸入算式，或用文字描述問題"></textarea><button id="go" aria-label="送出">=</button></form>
+<section id="pad" aria-label="符號鍵盤"><nav><button data-p="calc">數字符號</button><button data-p="unit">單位</button></nav><div id="keys"></div></section>
 
 <script>
 /* 運算引擎：與 web/index.html 相同，由 web/agent.test.mjs 檢查兩份一致。 */
@@ -183,6 +193,8 @@ function tokenize(text,refs={}){
     else if(m=s.match(/^k:([A-Za-z])/)){if(!Object.hasOwn(K,m[1]))fail('沒有這個常數：'+m[0]);out.push(m[0])}
     else if(m=s.match(/^r\d+/)){if(!Object.hasOwn(refs,m[0]))fail('沒有這個結果：'+m[0]);
       const v=refs[m[0]];out.push('(');if(v<0)out.push('−');number(String(Math.abs(v)));out.push(')')}
+    else if(m=s.match(/^(³√|√|(?:sin|cos|tan)h?⁻¹)\s*\(/)){out.push(m[1]+'(');depth++}
+    else if(m=s.match(/^⁻¹/))out.push('⁻¹');
     else if(m=s.match(/^([A-Za-z]+(?:10)?)\s*\(/)){const f=Object.hasOwn(NAMES,m[1])&&NAMES[m[1]];if(!f)fail('不支援的函數：'+m[1]);out.push(f);depth++}
     else if(m=s.match(/^(mod|pi|[ePC])(?![A-Za-z])/))out.push(m[0]=='pi'?'π':m[0]);
     else if(m=s.match(/^\*\*/))out.push('^');
@@ -190,6 +202,15 @@ function tokenize(text,refs={}){
     else fail('看不懂「'+s.slice(0,12)+'」');
     s=s.slice(m[0].length)}
   if(depth)fail('括號不成對');return out}
+
+/** 純算式就直接算，不必問模型；不是算式則傳回 null。算到一半的錯誤（例如除以 0）照樣回報。 */
+function localCalc(text,refs){
+  let s=String(text).trim().replace(/[=＝]\s*$/,'');if(!/[\dπ]/.test(s)&&!/^(pi|e|k:[A-Za-z]|r\d+)\b/.test(s))return null;
+  s+=')'.repeat(Math.max(0,s.split('(').length-s.split(')').length));
+  let t;try{t=tokenize(s,refs)}catch{return null}
+  const trig=/(sin|cos|tan)(⁻¹)?\s*\(/.test(s);
+  try{const v=evaluate(t,{ang:'DEG',ans:0,mem:0});return{input:s+(trig?'　DEG':''),value:v}}
+  catch(e){return{input:s,error:e instanceof CalcErr?e.message:'無法計算'}}}
 
 const unitKeys=n=>{const i=n.indexOf(' ');return i<0?[n]:[n,n.slice(0,i),n.slice(i+1)]};
 const flat=u=>u.replace(/[·*]/g,'');
@@ -287,7 +308,7 @@ const $=i=>document.getElementById(i),KEY='engcalc-agent1';
 const EG=['3 kW 馬達轉速 1750 rpm，輸出扭矩是多少 N·m？換成 kgf·cm 呢？','內徑 50 mm 的水管，流量每分鐘 200 公升，流速多少？','簡支梁跨距 6 m，均佈載重 12 kN/m，最大彎矩是多少？','35 坪的房子是幾平方公尺？每坪 45 萬，總價多少？'];
 const ERR={rate_limited:'目前用量已達上限，請稍後再試。',session_expired:'登入已過期，請重新登入 Claude。',refused:'Claude 無法回答這個問題，請換個問法。',empty_completion:'沒有得到答案，請把問題寫得更具體。',prompt_too_large:'對話太長，請清空後再問。',tools_unavailable:'這個環境無法執行工具，請在 Claude 網頁或更新後的 App 開啟。',
   not_granted:'尚未允許此頁使用 Claude。重新載入頁面後即可再次選擇。',sampling_disabled:'此帳號無法在頁面中使用 Claude。'};
-let S={turns:[],refs:{},next:1,draft:''},ctl=null,undo=null,sample=null;
+let S={turns:[],refs:{},next:1,draft:'',pad:true,page:'calc'},ctl=null,undo=null,sample=null;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
 /* 以文字節點插入，只把 10^-3 這類次方變成上標 */
@@ -298,7 +319,7 @@ function stepView(s){const li=el('li',s.bad?'bad':''),h=el('small');h.append(el(
   li.append(h,el('div','',s.input),rich(el('b'),(s.bad||s.out.includes('=')||s.out.startsWith('DEC')?'':'= ')+s.out));return li}
 function turnView(t){const d=el('article','turn');d.append(el('p','ask',t.q));
   if(t.steps.length){const o=el('ol','steps');o.append(...t.steps.map(stepView));d.append(o)}
-  if(t.a||t.live)d.append(rich(el('div','ans'),clean(t.a||t.live)));
+  if((t.a||t.live)&&!t.direct)d.append(rich(el('div','ans'),clean(t.a||t.live)));
   if(t.busy)d.append(el('p','note',t.steps.length?'整理中…':'思考步驟中…'));
   if(t.note)d.append(el('p','note',t.note));
   if(t.note&&!t.a&&!t.busy){const b=el('button','again','再問一次');b.onclick=()=>{if(!ctl)ask(t.q)};d.append(b)}
@@ -308,6 +329,12 @@ function draw(){$('intro').hidden=S.turns.length>0;$('clear').hidden=!S.turns.le
   $('turns').replaceChildren(...S.turns.map(turnView));
   $('go').textContent=ctl?'停止':'=';$('go').className=ctl?'stop':'';$('go').setAttribute('aria-label',ctl?'停止':'送出')}
 function redrawLast(){const end=atEnd();$('turns').lastElementChild?.replaceWith(turnView(S.turns.at(-1)));if(end)$('log').scrollTop=1e9}
+
+function direct(q){
+  const c=localCalc(q,S.refs);if(!c)return false;
+  const t={q,steps:[],a:'',live:'',note:'',busy:false},st={label:'計算',input:c.input,out:c.error||dec(c.value),ref:'',bad:!!c.error};
+  if(!c.error){st.ref='r'+S.next++;S.refs[st.ref]=c.value;t.a=st.ref+' = '+st.out;t.direct=true}
+  undo=null;t.steps.push(st);S.turns.push(t);draw();$('log').scrollTop=1e9;save();return true}
 
 async function ask(q){
   if(!sample){$('off').hidden=false;return}
@@ -325,20 +352,41 @@ async function ask(q){
   draw();$('log').scrollTop=1e9;save()}
 
 $('f').onsubmit=e=>{e.preventDefault();if(ctl)return ctl.abort();const q=$('q').value.trim();if(!q)return $('q').focus();
-  if(sample){$('q').value=S.draft=''}ask(q.slice(0,4000))};
+  const text=q.slice(0,4000);
+  if(direct(text)){$('q').value=S.draft='';save();return}
+  if(sample)$('q').value=S.draft='';ask(text)};
+
+/* 符號鍵盤：[顯示, 插入文字]；開啟時不叫出手機鍵盤 */
+const PAGES={calc:['sin','cos','tan','(',')','⌫','√','x²','xʸ','π','log','ln','7','8','9','÷','%','°','4','5','6','×','EXP','◀','1','2','3','−',',','▶','0','.','r','+','空格','清除'],
+  unit:['mm','cm','m','km','m²','⌫','m³','L','L/min','m/s','km/h','rpm','kg','t','N','kN','kgf','N·m','Pa','kPa','MPa','bar','psi','kgf/cm²','W','kW','hp','kWh','V','A','Ω','Hz','°C','°F','坪','台斤']};
+const PUT={'√':'√(','x²':'²','xʸ':'^','EXP':'×10^','空格':' ',sin:'sin(',cos:'cos(',tan:'tan(',log:'log(',ln:'ln('};
+const SAY={'⌫':'刪除','◀':'游標左移','▶':'游標右移','√':'根號','x²':'平方','xʸ':'次方','EXP':'乘以 10 的次方','r':'引用先前結果 r'};
+function pad(){$('pad').hidden=!S.pad;$('kb').textContent=S.pad?'文字':'符號';$('kb').setAttribute('aria-label',S.pad?'切換到文字鍵盤':'切換到符號鍵盤');$('q').inputMode=S.pad?'none':'text';
+  for(const b of document.querySelectorAll('#pad nav button'))b.setAttribute('aria-pressed',b.dataset.p==S.page);
+  $('keys').replaceChildren(...(PAGES[S.page]||PAGES.calc).map(k=>{const b=el('button',/^[\d.]$/.test(k)?'n':'',k);b.type='button';b.dataset.k=k;if(SAY[k])b.setAttribute('aria-label',SAY[k]);return b}))}
+function key(k){const q=$('q'),v=q.value,a=q.selectionStart,b=q.selectionEnd;
+  if(k=='◀'||k=='▶'){const i=Math.max(0,Math.min(v.length,a+(k=='◀'?-1:1)));q.setSelectionRange(i,i);return}
+  if(k=='清除')q.value='';
+  else if(k=='⌫'){const n=a!=b?0:(v.slice(0,a).match(/(×10\^|(sin|cos|tan|log|ln|√)\(|[\s\S])$/u)||[''])[0].length;q.setRangeText('',a-n,b,'end')}
+  else{let t=PUT[k]||k;if(S.page=='unit'&&/[\d)]$/.test(v.slice(0,a)))t=' '+t;q.setRangeText(t,a,b,'end')}
+  S.draft=q.value;save();if(a==v.length)q.scrollTop=1e6}
+/* 按鍵不搶走輸入框的游標 */
+$('pad').onmousedown=e=>e.preventDefault();
+$('pad').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p){S.page=b.dataset.p;pad();save()}else key(b.dataset.k)};
+$('kb').onclick=()=>{S.pad=!S.pad;pad();save();$('q').blur();$('q').focus()};
 $('q').onkeydown=e=>{if(e.key=='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!=229){e.preventDefault();if(!ctl)$('f').requestSubmit()}};
 $('q').oninput=e=>{S.draft=e.target.value;save()};
-$('clear').onclick=()=>{if(S.turns.length){undo=S;S={turns:[],refs:{},next:1,draft:$('q').value}}else if(undo){S={...undo,draft:$('q').value};undo=null}draw();save()};
+$('clear').onclick=()=>{if(S.turns.length){undo=S;S={...S,turns:[],refs:{},next:1,draft:$('q').value}}else if(undo){S={...undo,draft:$('q').value};undo=null}draw();save()};
 $('eg').append(...EG.map(x=>{const b=el('button','',x);b.type='button';b.onclick=()=>{if(!ctl){if(sample)ask(x);else{$('q').value=x;$('off').hidden=false}}};return b}));
 
 function start(d){let o=d;if(!o?.turns)try{o=JSON.parse(localStorage.getItem(KEY))}catch{}
   if(o&&Array.isArray(o.turns)&&o.refs){S={...S,...o};for(const t of S.turns)if(t.busy){t.busy=false;t.note='已中斷。'}}
-  $('q').value=S.draft||'';draw();$('log').scrollTop=S.turns.length?1e9:0}
+  $('q').value=S.draft||'';$('q').setSelectionRange(1e6,1e6);pad();draw();$('log').scrollTop=S.turns.length?1e9:0}
 window.claude?.hot?.snapshot?.(()=>S);
 if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data);
-(async()=>{$('off').textContent='正在連接 Claude，請稍候再送出。';
+(async()=>{$('off').textContent='正在連接 Claude，請稍候再送出；純算式可直接計算。';
   try{sample=await window.claude?.use?.('sample')??null;if(sample){const l=await sample.limits().catch(()=>null);if(l&&!l.tools){sample=null;$('off').textContent=ERR.tools_unavailable;$('off').hidden=false;return}}}catch{sample=null}
-  if(sample)$('off').hidden=true;else{$('off').textContent='這個頁面要在 Claude 裡開啟才能使用 agent。直接開啟檔案時沒有模型可用，請改用 index.html 的一般計算機。';$('off').hidden=false}})();
+  if(sample)$('off').hidden=true;else{$('off').textContent='這個頁面要在 Claude 裡開啟才能使用 agent。直接開啟檔案時只能計算純算式。';$('off').hidden=false}})();
 }
 </script>
 </body>
