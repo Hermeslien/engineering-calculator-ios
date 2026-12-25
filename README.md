@@ -1,6 +1,6 @@
 # 工程計算機
 
-以 SwiftUI 寫成的 iPhone 工程計算機，支援直式、橫式與深色模式。不連網，也不蒐集資料。
+以 SwiftUI 寫成的 iPhone 工程計算機，支援直式、橫式與深色模式。App 不連網，也不蒐集資料。
 
 ## 功能
 
@@ -23,6 +23,10 @@
 
 這個檔案尚未簽章，不能直接安裝，須先用自己的 Apple 帳號簽章，例如透過 Sideloadly 或 AltStore。這些是第三方工具，會要求登入 Apple 帳號，建議不要使用主要帳號。以免費帳號簽章的 App 每 7 天要重新簽章。
 
+## 網頁版
+
+`web/index.html` 是單一檔案的網頁版，計算功能與 App 相同，不需安裝或編譯。下載後用瀏覽器開啟即可。字型由 Google Fonts 載入，離線時改用系統字型。
+
 ## 從原始碼執行
 
 需要 Xcode 16 以上，App 支援 iOS 17 以上。
@@ -43,6 +47,7 @@ swift test --package-path CalcCore
 | --- | --- |
 | `CalcCore/` | 不依賴 UI 的 Swift 套件：算式剖析、格式化、進位、單位、方程式與測試 |
 | `EngCalc/` | SwiftUI 介面與 App 狀態 |
+| `web/` | 網頁版 |
 | `.github/workflows/ci.yml` | 推送時執行測試並編譯 App |
 | `.github/workflows/release.yml` | 在 Actions → Release → Run workflow 輸入版本號，即編譯並發佈下載檔 |
 
