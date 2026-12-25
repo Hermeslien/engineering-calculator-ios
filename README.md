@@ -1,0 +1,39 @@
+# 工程計算機
+
+以 SwiftUI 寫成的 iPhone 工程計算機，支援直式、橫式與深色模式。不連網，也不蒐集資料。
+
+## 功能
+
+- **計算**：輸入整條算式，可點選移動游標，結果即時預覽。含三角與反三角、雙曲、對數、次方根、階乘、排列組合、gcd、mod、記憶、物理常數（CODATA 2022）和最近 60 筆歷史。角度可選 DEG、RAD、GRA；結果可顯示為小數、分數、科學、工程或度分秒。
+- **進位**：BIN、OCT、DEC、HEX 同步顯示；8、16、32、64 位元，有號或無號；AND、OR、XOR、NOT、位移。
+- **換算**：13 類單位，包含坪、甲、台斤、台兩、kgf/cm²、冷凍噸。
+- **方程式**：一元二次、一元三次（含複數根）、二元與三元一次聯立。
+
+## 執行
+
+需要 Xcode 16 以上，App 支援 iOS 17 以上。
+
+1. 用 Xcode 開啟 `EngCalc.xcodeproj`。
+2. 選一個 iPhone 模擬器，按 Run。
+3. 要裝到實體 iPhone，先在 target 的 Signing & Capabilities 選擇自己的 Team。若 Bundle Identifier `com.hermeslien.engcalc` 已被使用，請換一個。
+
+只測試運算核心：
+
+```sh
+swift test --package-path CalcCore
+```
+
+## 架構
+
+| 路徑 | 內容 |
+| --- | --- |
+| `CalcCore/` | 不依賴 UI 的 Swift 套件：算式剖析、格式化、進位、單位、方程式與測試 |
+| `EngCalc/` | SwiftUI 介面與 App 狀態 |
+| `.github/workflows/ci.yml` | 推送時執行測試並編譯 App |
+
+## 運算規則
+
+- 省略乘號的乘法先算：`1÷2π` 等於 `1÷(2π)`。
+- 連續次方由右往左算：`2^3^2` 等於 512。
+- `−2^2` 等於 −4。
+- 三角函數在 90° 倍數時傳回精確值，`tan 90°` 顯示無定義。
